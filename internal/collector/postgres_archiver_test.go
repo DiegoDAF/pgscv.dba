@@ -1,0 +1,72 @@
+package collector
+
+import (
+	"database/sql"
+	"github.com/cherts/pgscv/internal/model"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/assert"
+	"testing"
+)
+
+func TestPostgresWalArchivingCollector_Update(t *testing.T) {
+	var input = pipelineInput{
+		required: []string{},
+		optional: []string{
+			"postgres_archiver_archived_total",
+			"postgres_archiver_failed_total",
+			"postgres_archiver_since_last_archive_seconds",
+			"postgres_archiver_lag_bytes",
+		},
+		collector: NewPostgresWalArchivingCollector,
+		service:   model.ServiceTypePostgresql,
+	}
+
+	pipeline(t, input)
+}
+
+func Test_parsePostgresWalArchivingStats(t *testing.T) {
+	var testCases = []struct {
+		name string
+		res  *model.PGResult
+		want postgresWalArchivingStat
+	}{
+		{
+			name: "normal output",
+			res: &model.PGResult{
+				Nrows: 1,
+				Ncols: 4,
+				Colnames: []pgconn.FieldDescription{
+					{Name: "archived_count"}, {Name: "failed_count"},
+					{Name: "since_last_archive_seconds"}, {Name: "lag_files"},
+				},
+				Rows: [][]sql.NullString{
+					{
+						{String: "4587", Valid: true}, {String: "0", Valid: true},
+						{String: "17", Valid: true}, {String: "159", Valid: true},
+					},
+				},
+			},
+			want: postgresWalArchivingStat{archived: 4587, failed: 0, sinceArchivedSeconds: 17, lagFiles: 159},
+		},
+		{
+			name: "no rows output",
+			res: &model.PGResult{
+				Nrows: 0,
+				Ncols: 5,
+				Colnames: []pgconn.FieldDescription{
+					{Name: "archived_count"}, {Name: "failed_count"},
+					{Name: "since_last_archive_seconds"}, {Name: "lag_bytes"},
+				},
+				Rows: [][]sql.NullString{},
+			},
+			want: postgresWalArchivingStat{archived: 0, failed: 0, sinceArchivedSeconds: 0, lagFiles: 0},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := parsePostgresWalArchivingStats(tc.res)
+			assert.EqualValues(t, tc.want, got)
+		})
+	}
+}

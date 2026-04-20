@@ -1,0 +1,78 @@
+# MacOS General
+.DS_Store
+.AppleDouble
+.LSOverride
+# MacOS Icon must end with two \r
+Icon
+# MacOS Thumbnails
+._*
+# MacOS Files that might appear in the root of a volume
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+# MacOS Directories potentially created on remote AFP share
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+# Linux
+*~
+# Linux temporary files which can be created if a process still has a handle open of a deleted file
+.fuse_hidden*
+# Linux KDE directory preferences
+.directory
+# Linux trash folder which might appear on any partition or disk
+.Trash-*
+# Linux .nfs files are created when an open file is removed but is still being accessed
+.nfs*
+# VSCode settings
+.vscode
+.vs
+# Debug
+debug_run.*
+# Bin
+bin/*
+# Cert
+*.pem
+*.key
+*.crt
+# Test
+.test_coverage.*
+# Exclude demo-stack data
+deploy/demo-lab/pgbench/stop_pgbench_*
+deploy/demo-lab/grafana/data/*
+deploy/demo-lab/patroni/etc_data1/*
+deploy/demo-lab/patroni/etc_data2/*
+deploy/demo-lab/patroni/etc_data3/*
+deploy/demo-lab/patroni/pg_data1/*
+deploy/demo-lab/patroni/pg_data2/*
+deploy/demo-lab/patroni/pg_data3/*
+deploy/demo-lab/postgres/pg9data/*
+deploy/demo-lab/postgres/pg10data/*
+deploy/demo-lab/postgres/pg11data/*
+deploy/demo-lab/postgres/pg12data/*
+deploy/demo-lab/postgres/pg13data/*
+deploy/demo-lab/postgres/pg14data/*
+deploy/demo-lab/postgres/pg15data/*
+deploy/demo-lab/postgres/pg16data/*
+deploy/demo-lab/postgres/pg17data/*
+deploy/demo-lab/postgres/pg9replica1data
+deploy/demo-lab/postgres/pg9replica2data
+deploy/demo-lab/postgres/pg10replica1data
+deploy/demo-lab/postgres/pg11replica1data
+deploy/demo-lab/postgres/pg12replica1data
+deploy/demo-lab/postgres/pg13replica1data
+deploy/demo-lab/postgres/pg14replica1data
+deploy/demo-lab/postgres/pg15replica1data
+deploy/demo-lab/postgres/pg16replica1data
+deploy/demo-lab/postgres/pg17replica1data
+deploy/demo-lab/postgres/pg17replica2data
+deploy/demo-lab/victoriametrics/data/*
+deploy/demo-lab/vmagent/data/*
+deploy/demo-lab/pgscv/*debug.yaml
+deploy/demo-lab/*.debug.*
