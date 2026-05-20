@@ -13,7 +13,7 @@ import (
 type AuthConfig struct {
 	EnableAuth bool   // flag tells about authentication should be enabled
 	Username   string `yaml:"username"` // username used for basic authentication
-	Password   string `yaml:"password"` // password used for basic authentication
+	Password   string `yaml:"password"` // #nosec G117 password used for basic authentication
 	EnableTLS  bool   // flag tells about TLS should be enabled
 	Keyfile    string `yaml:"keyfile"`  // path to key file
 	Certfile   string `yaml:"certfile"` // path to certificate file
@@ -58,6 +58,7 @@ type Server struct {
 func NewServer(cfg ServerConfig,
 	handlerMetrics func(http.ResponseWriter, *http.Request),
 	targetsMetrics func(http.ResponseWriter, *http.Request),
+	flushServiceConfig func(http.ResponseWriter, *http.Request),
 ) *Server {
 	mux := http.NewServeMux()
 
@@ -68,6 +69,11 @@ func NewServer(cfg ServerConfig,
 		mux.HandleFunc("/metrics", handlerMetrics)
 	}
 	mux.HandleFunc("/targets", targetsMetrics)
+	if cfg.EnableAuth {
+		mux.HandleFunc("/flush-services-config", basicAuth(cfg.AuthConfig, flushServiceConfig))
+	} else {
+		mux.HandleFunc("/flush-services-config", flushServiceConfig)
+	}
 
 	return &Server{
 		config: cfg,
@@ -100,6 +106,7 @@ func handleRoot() http.HandlerFunc {
 pgSCV / PostgreSQL metrics collector, for more info visit <a href="https://github.com/cherts/pgscv">Github</a> page.
 <p><a href="/metrics">Metrics</a> (add ?target=service_id, to get metrics for one service)</p>
 <p><a href="/targets">Targets</a></p>
+<p><a href="/flush-services-config">Reload service config</a></p>
 </body>
 </html>
 `
