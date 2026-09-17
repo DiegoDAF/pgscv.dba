@@ -20,6 +20,7 @@
 - **Настраиваемые пользовательские метрики**: pgSCV можно настроить на сбор кастомных пользовательских метрик;
 - **Управление коллекторами**: При необходимости коллекторы можно отключить;
 - **Коллекторные фильтры**: Коллекторы можно настроить так, чтобы они пропускали сбор метрик на основе значений меток, например блочные устройства, сетевые интерфейсы, файловые системы, пользователи, базы данных и т.д.;
+- **Автоматическая перезагрузка конфигурации**. Регулярная перезагрузка конфигурации или ручная через эндпойнт `/flush-services-config` ([смотри документацию](https://github.com/cherts/pgscv/wiki/Automatic-reload-service-configuration)).
 
 ### Системные требования:
 - Может работать только в ОС Linux;
@@ -32,7 +33,9 @@
 Загрузите архив со страницы [releases](https://github.com/cherts/pgscv/releases). Распакуйте архив. Создайте минимальный файл конфигураации. Запустите pgSCV под пользователем postgres.
 
 ```bash
-curl -s -L https://github.com/cherts/pgscv/releases/download/v1.0.0/pgscv_1.0.0_linux_$(uname -m).tar.gz -o - | tar xzf - -C /tmp && \
+apt-get update && apt-get install jq curl && \
+LATEST_VER=$(curl https://api.github.com/repos/cherts/pgscv/releases/latest 2>/dev/null | jq -r .tag_name | sed 's/[^0-9.]//g') && \
+curl -s -L https://github.com/cherts/pgscv/releases/download/v${LATEST_VER}/pgscv_${LATEST_VER}_linux_$(uname -m).tar.gz -o - | tar xzf - -C /tmp && \
 mv /tmp/pgscv.yaml /etc && \
 mv /tmp/pgscv.service /etc/systemd/system &&  \
 mv /tmp/pgscv.default /etc/default/pgscv && \
@@ -88,6 +91,9 @@ kubectl create ns pgscv-ns
 helm install -n pgscv-ns pgscv deploy/helm-chart/
 ```
 
+### Проверка подписей образов Docker
+Смотри файл [COSIGN.md](COSIGN.md)
+
 ### Полная настройка
 Полная настройка описана в [руководстве](https://github.com/cherts/pgscv/wiki/Setup-for-regular-users).
 
@@ -110,10 +116,6 @@ helm install -n pgscv-ns pgscv deploy/helm-chart/
 - написать мне на [email](mailto:sleuthhound@gmail.com) или в Telegram [@cherts](https://t.me/cherts) или создать [issue](https://github.com/cherts/pgscv/issues)
 - запросить новую функциональность;
 - поставить звезду проекту на Github;
-
-### История звезд
-
-[![Star History Chart](https://api.star-history.com/svg?repos=cherts/pgscv&type=Date)](https://www.star-history.com/#cherts/pgscv&Date)
 
 ### Текущий разработчик и сопровождающий
 - [Mikhail Grigorev](https://github.com/cherts)

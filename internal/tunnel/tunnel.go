@@ -61,6 +61,14 @@ func (t *Tunnel) Start(ctx context.Context) error {
 	}
 	t.mu.Unlock()
 
+	// Bind the local listener before dialing SSH, so LocalPort() is valid even if
+	// the SSH server is unreachable. Callers rewrite the connection to that port
+	// once; without a stable port up front, a tunnel revived later would never be
+	// used and the service would keep dialing the unreachable remote host.
+	if err := t.ensureListener(); err != nil {
+		return err
+	}
+
 	if err := t.attemptConnect(); err != nil {
 		log.Warnf("tunnel initial connect failed for %s, will retry in background: %v", t.config.Addr(), err)
 		t.spawnReviver()
@@ -109,27 +117,41 @@ func (t *Tunnel) attemptConnect() error {
 		return fmt.Errorf("failed to connect to SSH server %s: %w", sshAddr, err)
 	}
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		sshClient.Close()
-		t.lastError = err
-		return fmt.Errorf("failed to start local listener: %w", err)
-	}
-
 	t.sshClient = sshClient
-	t.listener = listener
-	t.localPort = listener.Addr().(*net.TCPAddr).Port
 
 	log.Infof("SSH tunnel established: 127.0.0.1:%d -> %s -> %s:%d",
 		t.localPort, sshAddr, t.remoteHost, t.remotePort)
 
-	go t.acceptLoop()
 	if t.config.KeepAliveSeconds > 0 {
 		go t.keepAlive()
 	}
 
 	t.active = true
 	t.lastError = nil
+	return nil
+}
+
+// ensureListener binds the local endpoint once and starts accepting on it.
+// It is safe to call repeatedly: reconnects reuse the same local port, so the
+// host:port rewritten into a caller's connection settings stays valid.
+func (t *Tunnel) ensureListener() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.listener != nil {
+		return nil
+	}
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.lastError = err
+		return fmt.Errorf("failed to start local listener: %w", err)
+	}
+
+	t.listener = listener
+	t.localPort = listener.Addr().(*net.TCPAddr).Port
+
+	go t.acceptLoop()
 	return nil
 }
 
@@ -218,10 +240,24 @@ func (t *Tunnel) acceptLoop() {
 func (t *Tunnel) forward(localConn net.Conn) {
 	defer localConn.Close()
 
+	// The listener is up from startup, so connections can arrive while the SSH
+	// client is still down (initial connect failed, or the reviver is retrying).
+	// Close them immediately: the caller's pool then fails fast and retries on the
+	// next scrape, rather than blocking or dereferencing a nil ssh client.
+	t.mu.RLock()
+	sshClient := t.sshClient
+	t.mu.RUnlock()
+
+	if sshClient == nil {
+		log.Warnf("tunnel to %s is not connected yet, refusing forwarded connection", t.config.Addr())
+		t.spawnReviver()
+		return
+	}
+
 	remoteAddr := fmt.Sprintf("%s:%d", t.remoteHost, t.remotePort)
 
 	// Dial remote through SSH
-	remoteConn, err := t.sshClient.Dial("tcp", remoteAddr)
+	remoteConn, err := sshClient.Dial("tcp", remoteAddr)
 	if err != nil {
 		log.Warnf("tunnel failed to dial remote %s: %v, marking inactive", remoteAddr, err)
 		t.markInactive()
@@ -285,14 +321,13 @@ func (t *Tunnel) keepAlive() {
 func (t *Tunnel) markInactive() {
 	t.mu.Lock()
 	t.active = false
-	// Close the broken SSH client and listener so attemptConnect can rebuild fresh
+	// Close the broken SSH client so attemptConnect can dial a fresh one. The
+	// local listener deliberately stays up: callers already hold its port in their
+	// connection settings, so tearing it down here would strand them on a port
+	// that never comes back.
 	if t.sshClient != nil {
 		_ = t.sshClient.Close()
 		t.sshClient = nil
-	}
-	if t.listener != nil {
-		_ = t.listener.Close()
-		t.listener = nil
 	}
 	t.mu.Unlock()
 	t.spawnReviver()
@@ -303,9 +338,8 @@ func (t *Tunnel) Close() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if !t.active {
-		return nil
-	}
+	// Note: no early return for inactive tunnels. The listener is bound at startup
+	// regardless of whether the SSH dial succeeded, so it must be released here.
 
 	// Cancel context to stop goroutines (including reviver)
 	if t.cancel != nil {

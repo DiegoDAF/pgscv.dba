@@ -251,15 +251,20 @@ func (repo *Repository) addServicesFromConfig(config Config) {
 					remoteHost := pgconfig.ConnConfig.Host
 					remotePort := int(pgconfig.ConnConfig.Port)
 					tun, err := repo.TunnelManager.GetOrCreate(k, *cs.SSHTunnel, remoteHost, remotePort)
+					if err != nil && !config.SkipConnErrorMode {
+						log.Warnf("SSH tunnel for service %s failed: %s, skip", k, err)
+						return
+					}
 					if err != nil {
-						if config.SkipConnErrorMode {
-							log.Warnf("SSH tunnel for service %s failed: %s", k, err)
-						} else {
-							log.Warnf("SSH tunnel for service %s failed: %s, skip", k, err)
-							return
-						}
-					} else {
-						// Rewrite connection to use local tunnel endpoint
+						log.Warnf("SSH tunnel for service %s failed: %s, will retry in background", k, err)
+					}
+
+					// Rewrite the connection to the local tunnel endpoint whenever we hold a
+					// tunnel, even one whose first connect failed: its local port is already
+					// bound and its reviver keeps retrying, so the service starts working as
+					// soon as the tunnel heals. Leaving the remote host here instead would
+					// pin the service to an address it cannot reach until a manual restart.
+					if tun != nil && tun.LocalPort() != 0 {
 						pgconfig.ConnConfig.Host = "127.0.0.1"
 						pgconfig.ConnConfig.Port = tun.LocalPort()
 						log.Infof("service [%s] using SSH tunnel: %s -> %s:%d", k, tun.LocalAddr(), remoteHost, remotePort)

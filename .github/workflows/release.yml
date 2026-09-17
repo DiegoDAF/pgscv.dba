@@ -5,26 +5,143 @@ on:
   workflow_dispatch:
   push:
     tags:
-      - "v1.*"
+      - "v0.*"
+
+permissions:
+  contents: write      # Required to create the GitHub Release
+  id-token: write      # Required for Cosign keyless signing
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
-    container: cherts/pgscv-test-runner:2.0.13
+    name: ${{ matrix.task.name }} ${{ matrix.os.name }} ${{ matrix.postgres.name }} ${{ matrix.pgbouncer.name }}
+    runs-on: ${{ matrix.os.runs-on }}
+    container: ${{ matrix.os.container[matrix.postgres.postgres] }}
+    strategy:
+      max-parallel: 5
+      fail-fast: false
+      matrix:
+        os:
+          - name: Linux
+            runs-on: ubuntu-latest
+            matrix: linux
+            container:
+              14: docker://postgres:14
+              15: docker://postgres:15
+              16: docker://postgres:16
+              17: docker://postgres:17
+              18: docker://postgres:18
+#          - name: Windows
+#            runs-on: windows-latest
+#            matrix: windows
+#          - name: macOS
+#            runs-on: macos-latest
+#            matrix: macos
+        pgbouncer:
+          - name: PgBouncer v1.25
+            pgbouncer: 1.25.2
+          - name: PgBouncer v1.18
+            pgbouncer: 1.18.0
+          - name: PgBouncer v1.16
+            pgbouncer: 1.16.1
+          - name: PgBouncer v1.15
+            pgbouncer: 1.15.0
+        postgres:
+          - name: PostgreSQL v14
+            postgres: 14
+            golang: 1.26.6
+            revive: 1.15.0
+            gosec: 2.28.0
+          - name: PostgreSQL v15
+            postgres: 15
+            golang: 1.26.6
+            revive: 1.15.0
+            gosec: 2.28.0
+          - name: PostgreSQL v16
+            postgres: 16
+            golang: 1.26.6
+            revive: 1.15.0
+            gosec: 2.28.0
+          - name: PostgreSQL v17
+            postgres: 17
+            golang: 1.26.6
+            revive: 1.15.0
+            gosec: 2.28.0
+          - name: PostgreSQL v18
+            postgres: 18
+            golang: 1.26.6
+            revive: 1.15.0
+            gosec: 2.28.0
     steps:
+      - name: Set up pgbouncer ${{ matrix.pgbouncer.pgbouncer }}
+        if: matrix.os.matrix == 'linux'
+        run: |
+          apt-get update
+          apt-get -y upgrade
+          echo "Set up pgbouncer ${{ matrix.pgbouncer.pgbouncer }}"
+          apt-get install build-essential jq wget vim make gcc git curl libevent-dev libssl-dev pkg-config python3 pandoc -y
+          wget https://www.pgbouncer.org/downloads/files/${{ matrix.pgbouncer.pgbouncer }}/pgbouncer-${{ matrix.pgbouncer.pgbouncer }}.tar.gz
+          tar xzf pgbouncer-${{ matrix.pgbouncer.pgbouncer }}.tar.gz
+          cd pgbouncer-${{ matrix.pgbouncer.pgbouncer }}
+          ./configure --prefix=/usr/local
+          make
+          mkdir /etc/pgbouncer /var/log/pgbouncer /var/run/pgbouncer
+          chown -R postgres:postgres /etc/pgbouncer /var/log/pgbouncer /var/run/pgbouncer
+          cp pgbouncer /usr/sbin
+          cp etc/pgbouncer.ini /etc/pgbouncer
+          cp etc/pgbouncer.ini /etc/pgbouncer/pgbouncer.orig.ini
+          export PATH=$PATH:/usr/local/bin:/usr/local/go/bin
+          cd ..
+          rm -f pgbouncer-${{ matrix.pgbouncer.pgbouncer }}.tar.gz
+          rm -rf pgbouncer-${{ matrix.pgbouncer.pgbouncer }}
+      - name: Set up golang ${{ matrix.postgres.golang }}
+        if: matrix.os.matrix == 'linux'
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.postgres.golang }}
+      - name: Set up revive ${{ matrix.postgres.revive }}
+        if: matrix.os.matrix == 'linux'
+        run: |
+          curl -s -L https://github.com/mgechev/revive/releases/download/v${{ matrix.postgres.revive }}/revive_linux_amd64.tar.gz | tar xzf - -C $(go env GOROOT)/bin revive
+      - name: Set up gosec ${{ matrix.postgres.gosec }}
+        if: matrix.os.matrix == 'linux'
+        run: |
+          curl -sfL https://raw.githubusercontent.com/securego/gosec/master/install.sh | sh -s -- -b $(go env GOROOT)/bin v${{ matrix.postgres.gosec }}
+      - name: Prepare testing environment
+        if: matrix.os.matrix == 'linux'
+        run: |
+          mkdir /opt/testing
+          chmod 755 /opt/testing
+          rm -rf /var/lib/apt/lists/*
+      - name: Show versions
+        run: |
+          go version
+          pgbouncer --version
+          postgres --version
       - name: Checkout code
-        uses: actions/checkout@v6
-      - name: Prepare test environment
-        run: prepare-test-environment.sh
-      - name: Run test
+        uses: actions/checkout@v7
+      - name: Copy test environment script
+        if: matrix.os.matrix == 'linux'
+        run: |
+          cp testing/prepare_test_environment.sh /opt/testing/
+          cp testing/fixtures.sql /opt/testing/
+      - name: Prepare PostgreSQL ${{ matrix.postgres.postgres }} and PgBouncer ${{ matrix.pgbouncer.pgbouncer }}
+        run: |
+          /opt/testing/prepare_test_environment.sh ${{ matrix.postgres.postgres }}
+      - name: Set Git config
+        run: git config --global --add safe.directory /__w/pgscv/pgscv
+      - name: Check code modernization
+        run: make modernize-check
+      - name: Check code govulncheck
+        run: make govulncheck
+      - name: Run tests
         run: make test
 
-  build:
-    runs-on: ubuntu-22.04
+  docker:
+    runs-on: ubuntu-24.04
     needs: test
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set docker environment
@@ -32,33 +149,79 @@ jobs:
         run: |
           echo DOCKERHUB_USERNAME="${{ secrets.DOCKERHUB_USERNAME }}" >>$GITHUB_OUTPUT
           echo DOCKERHUB_TOKEN="${{ secrets.DOCKERHUB_TOKEN }}" >>$GITHUB_OUTPUT
+      - name: Set environment
+        id: version
+        run: |
+          LATEST_TAG=$(git describe --tags $(git rev-list --abbrev-commit --tags --max-count=1) --abbrev=0 2>/dev/null || echo "v1.0.0")
+          LATEST_TAG=$(echo "v1.0.0")
+          echo "CURRENT_VERSION=${LATEST_TAG}" >>$GITHUB_OUTPUT
+          echo "Current version: ${LATEST_TAG#v}"
       - name: Lint Dockerfile
         run: make docker-lint
-      - name: Build image
-        run: make docker-build
+      - name: Set up Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.docker.outputs.DOCKERHUB_USERNAME }}/pgscv
+          tags: |
+            type=raw,value=${{ steps.version.outputs.CURRENT_VERSION }}
+      - name: Set up Cosign
+        uses: sigstore/cosign-installer@v4.1.2
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
       - name: Log in to Docker Hub
         if: ${{ steps.docker.outputs.DOCKERHUB_USERNAME != '' && steps.docker.outputs.DOCKERHUB_TOKEN != '' }}
-        run: docker login -u ${{ steps.docker.outputs.DOCKERHUB_USERNAME }} -p ${{ steps.docker.outputs.DOCKERHUB_TOKEN }}
-      - name: Push image to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ steps.docker.outputs.DOCKERHUB_USERNAME }}
+          password: ${{ steps.docker.outputs.DOCKERHUB_TOKEN }}
+      - name: Build and push image
         if: ${{ steps.docker.outputs.DOCKERHUB_USERNAME != '' && steps.docker.outputs.DOCKERHUB_TOKEN != '' }}
-        run: make docker-push
+        id: build-and-push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          platforms: linux/386,linux/amd64,linux/arm,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=target,annotation-index.org.opencontainers.image.description=pgSCV is a PostgreSQL ecosystem metrics collector
+      - name: Sign image with a cosign
+        if: ${{ steps.docker.outputs.DOCKERHUB_USERNAME != '' && steps.docker.outputs.DOCKERHUB_TOKEN != '' }}
+        run: |
+          images=""
+          for tag in ${TAGS}; do
+            images+="${tag}@${DIGEST} "
+          done
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY ${images}
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          DIGEST: ${{ steps.build-and-push.outputs.digest }}
 
   goreleaser:
-    runs-on: ubuntu-22.04
-    needs: build
+    runs-on: ubuntu-24.04
+    needs: docker
     steps:
       - name: Run checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Run setup Go
-        uses: actions/setup-go@v6
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
-          go-version: 1.25
+          go-version-file: go.mod
+          check-latest: true
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v4.1.2
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           version: '~> v2'
-          args: release --clean
+          args: release --clean --verbose
         env:
           GITHUB_TOKEN: ${{ secrets.CUSTOM_GITHUB_TOKEN }}

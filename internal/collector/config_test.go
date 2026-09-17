@@ -19,7 +19,7 @@ func Test_newPostgresServiceConfig(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := newPostgresServiceConfig(context.Background(), tc.connStr, 0)
+			_, err := newPostgresServiceConfig(context.Background(), tc.connStr, 0, nil)
 			if tc.valid {
 				assert.NoError(t, err)
 			} else {

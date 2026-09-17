@@ -21,13 +21,13 @@ This project is a continuation of the development of the original pgSCV by [Alex
 - **OS metrics:** support collecting metrics of operating system (only Linux).
 - **Discovery and monitoring Cloud Managed Databases:** Yandex Managed Service for PostgreSQL ([see documentation](https://github.com/cherts/pgscv/wiki/Monitoring-Cloud-Managed-Databases)).
 - **Support Prometheus service discovery.** `/targets` endpoint is used to discover all monitoring services ([see documentation](https://github.com/cherts/pgscv/wiki/Service-discovery))
-- **Concurrency limitting support** It is possible to limit the parallel collection of monitoring data from the database to control the load created by the exporter. ([see documentatio](https://github.com/cherts/pgscv/wiki/Concurrency)).
+- **Concurrency limitting support** It is possible to limit the parallel collection of monitoring data from the database to control the load created by the exporter. ([see documentation](https://github.com/cherts/pgscv/wiki/Concurrency)).
 - **TLS and authentication**. `/metrics` and и `/metrics?target=xxx` endpoint could be protected with basic authentication and TLS.
 - **Collecting metrics from multiple services**. pgSCV can collect metrics from many databases instances.
 - **User-defined metrics**. pgSCV could be configured in a way to collect metrics defined by user.
 - **Collectors management**. Collectors could be disabled if necessary.
-- **Collectors filters**. Collectors could be adjusted to skip collecting metrics based on labels values, like
-  block devices, network interfaces, filesystems, users, databases, etc.
+- **Collectors filters**. Collectors could be adjusted to skip collecting metrics based on labels values, like block devices, network interfaces, filesystems, users, databases, etc.
+- **Automatic reload service configuration**. Regular configuration reload or manual via `/flush-services-config` endpoint ([see documentation](https://github.com/cherts/pgscv/wiki/Automatic-reload-service-configuration)).
 
 ### SSH Tunnel Support (pgscv.dba fork only)
 
@@ -97,7 +97,9 @@ postgres://user:password@db-host:5432/postgres?sslmode=require
 Download the archive from [releases](https://github.com/cherts/pgscv/releases). Unpack the archive. Create minimum config file. Start pgSCV systemd service under `postgres` user.
 
 ```bash
-curl -s -L https://github.com/cherts/pgscv/releases/download/v1.0.0/pgscv_1.0.0_linux_$(uname -m).tar.gz -o - | tar xzf - -C /tmp && \
+apt-get update && apt-get install jq curl && \
+LATEST_VER=$(curl https://api.github.com/repos/cherts/pgscv/releases/latest 2>/dev/null | jq -r .tag_name | sed 's/[^0-9.]//g') && \
+curl -s -L https://github.com/cherts/pgscv/releases/download/v${LATEST_VER}/pgscv_${LATEST_VER}_linux_$(uname -m).tar.gz -o - | tar xzf - -C /tmp && \
 mv /tmp/pgscv.yaml /etc && \
 mv /tmp/pgscv.service /etc/systemd/system &&  \
 mv /tmp/pgscv.default /etc/default/pgscv && \
@@ -153,6 +155,9 @@ kubectl create ns pgscv-ns
 helm install -n pgscv-ns pgscv deploy/helm-chart/
 ```
 
+### Verify Docker Image Signatures
+See [COSIGN.md](COSIGN.md)
+
 ### Complete setup
 Checkout complete setup [guide](https://github.com/cherts/pgscv/wiki/Setup-for-regular-users).
 
@@ -175,10 +180,6 @@ To help development you are encouraged to:
 - provide feedback via [email](mailto:sleuthhound@gmail.com) or Telegram [@cherts](https://t.me/cherts) or create an [issue](https://github.com/cherts/pgscv/issues)
 - pull requests for new features
 - star the project
-
-### Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=cherts/pgscv&type=Date)](https://www.star-history.com/#cherts/pgscv&Date)
 
 ### Current developer and maintaner
 - [Mikhail Grigorev](https://github.com/cherts)
